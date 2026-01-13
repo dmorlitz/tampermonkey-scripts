@@ -1,0 +1,85 @@
+// ==UserScript==
+// @name         Slack External Link Button
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @description  Add a button to Slack messages to send data to an external URL
+// @match        https://app.slack.com/*
+// @grant        GM_xmlhttpRequest
+// @run-at       document-end
+// ==/UserScript==
+
+(function() {
+    'use strict';
+
+    const TARGET_URL = "https://your-external-endpoint.example.com/receive";
+
+    // Observe Slack message list for new messages
+    const observer = new MutationObserver(mutations => {
+        mutations.forEach(mutation => {
+            mutation.addedNodes.forEach(node => {
+                if (!(node instanceof HTMLElement)) return;
+
+                // Slack message wrapper
+                if (node.querySelector && node.querySelector('.c-message__body, .p-rich_text_section')) {
+                    addButton(node);
+                }
+            });
+        });
+    });
+
+    // Start observing the main app container
+    const startObserver = () => {
+        const appRoot = document.querySelector('#app_mount_point');
+        if (!appRoot) {
+            setTimeout(startObserver, 1000);
+            return;
+        }
+        observer.observe(appRoot, { childList: true, subtree: true });
+    };
+
+    startObserver();
+
+    function addButton(messageNode) {
+        // Avoid adding the button twice
+        if (messageNode.querySelector('.external-post-button')) return;
+
+        const messageTextEl = messageNode.querySelector('.c-message__body, .p-rich_text_section');
+        if (!messageTextEl) return;
+
+        const messageText = messageTextEl.innerText.trim();
+
+        // Get channel name
+        const channelEl = document.querySelector('span.p-classic_nav__channel__name');
+        const channelName = channelEl ? channelEl.innerText.trim() : "unknown";
+
+        // Create button
+        const btn = document.createElement('button');
+        btn.innerText = "Send Externally";
+        btn.className = "external-post-button";
+        btn.style.marginLeft = "10px";
+        btn.style.padding = "2px 6px";
+        btn.style.fontSize = "12px";
+        btn.style.cursor = "pointer";
+
+        btn.addEventListener('click', () => {
+            GM_xmlhttpRequest({
+                method: "POST",
+                url: TARGET_URL,
+                headers: { "Content-Type": "application/json" },
+                data: JSON.stringify({
+                    channel: channelName,
+                    message: messageText
+                }),
+                onload: function(response) {
+                    console.log("Sent successfully:", response.responseText);
+                },
+                onerror: function(err) {
+                    console.error("Error sending:", err);
+                }
+            });
+        });
+
+        // Insert button into message actions area
+        messageNode.appendChild(btn);
+    }
+})();
